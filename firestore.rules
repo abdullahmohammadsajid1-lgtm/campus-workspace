@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Signed in, email verified, and an ac.bd address (subdomains allowed, e.g. iiuc.ac.bd)
+    function isVerifiedInstitutional() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower().matches('.*@([a-z0-9-]+\\.)*ac\\.bd');
+    }
+
+    function isOwner() {
+      return resource.data.userId == request.auth.uid;
+    }
+
+    function validNote(d) {
+      return d.keys().hasOnly(['title', 'content', 'userId', 'createdAt'])
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 100
+        && d.content is string && d.content.size() > 0 && d.content.size() <= 5000
+        && d.userId == request.auth.uid
+        && d.createdAt is timestamp;
+    }
+
+    match /notes/{noteId} {
+      allow read: if isVerifiedInstitutional() && isOwner();
+      allow create: if isVerifiedInstitutional()
+        && validNote(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update: if isVerifiedInstitutional() && isOwner()
+        && validNote(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isVerifiedInstitutional() && isOwner();
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
